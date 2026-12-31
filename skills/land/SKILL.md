@@ -119,7 +119,7 @@ This protocol coordinates participating executors. Manual and bare GitHub comman
 
 Resolve the authenticated login with `gh api user --jq .login`.
 Read the base repository owner with `gh api repos/<owner>/<repo> --jq .owner`.
-A personal repository requires both the repository owner and the authenticated GitHub user to be `samzong`. Organizations never qualify.
+A personal repository qualifies when its owner is a user and the owner login equals the authenticated GitHub login. Organizations never qualify.
 Branch protection does not change ownership. Do not use administrator bypasses or unauthorized GitHub auto-merge as substitutes.
 
 Before a state change, read the live head and make sure that it equals the observed `headSha`.
