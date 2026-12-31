@@ -19,6 +19,7 @@ gh api graphql --paginate \
 ```
 
 Read linked issues, accepted specifications, repository rules, changed files,
-and the code around risky paths. CI proves only what its named checks exercise.
+and the code around risky paths. Apply [REVIEW.md discovery](review-guides.md)
+at the exact reviewed head before triage. CI proves only what its named checks exercise.
 An unresolved thread blocks merge only when its current, non-outdated claim is
 actionable and verified; do not treat thread state alone as correctness proof.

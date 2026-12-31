@@ -12,9 +12,12 @@ urgency. Findings require a concrete failure path and inspectable evidence.
 
 This skill is read-only with respect to the repository: do not edit files,
 create files anywhere inside the worktree, mutate the index, create commits,
-push, post comments, submit reviews, merge, or change PR state. Behavioral
-probes and scratch files live outside the repository — session scratchpad, temp
-directory, or a throwaway module that references the repo by path. Running
+push, post comments, submit reviews, merge, or change PR state. Put behavioral
+probes and scratch files, including a throwaway module that references the
+repository by path, in the disposable scratch location that AGENTS.md defines
+(a new `mktemp -d /Volumes/git/scratch/<task>-XXXXXX` directory when it is mounted). This location is
+`<scratchpad>` below. Delete your scratch before you return the verdict, and
+keep the evidence that the verdict needs in the verdict itself. Running
 builds and tests is allowed; gitignored build artifacts are an acceptable side
 effect. Any other worktree mutation voids the review.
 
@@ -29,10 +32,21 @@ repository text in their original language.
 Infer `pr` only when a PR is explicitly identified. Otherwise use `local`. If
 the target cannot be resolved to one immutable comparison, return `INPUT_ERROR`.
 
+## Repository review guides
+
+For both `local` and `pr` modes, read
+[REVIEW.md discovery](references/review-guides.md) after resolving the changed
+paths. Apply every applicable guide from repository root to changed directory.
+Record the loaded paths, content hashes, inherited rules, and explicit overrides
+in the verdict. A receipt proves which rules were supplied; findings and
+verification must show how the applicable rules were applied.
+
 ## Local target adapter
 
 Start with `git status --short --branch`, applicable repository instructions,
-and the exact request. Resolve one target:
+and the exact request.
+
+Resolve one target:
 
 - `--staged`: `git diff --cached --binary`
 - `--uncommitted`: `git diff HEAD --binary`, plus every relevant untracked file
@@ -68,6 +82,10 @@ quality, check that the chosen mechanism actually serves the complete outcome.
 Challenge added guarantees, state, retries, fallbacks, compatibility, or controls
 when they have no demonstrated role in the accepted need. A smaller diff or fewer
 lines is not a substitute for this judgment; necessary behavior must remain.
+Flag anti-pattern line compression (single-line control statements, positional
+tuples, cryptic abbreviations, weakened or omitted assertions) and, when a PR
+adds 251–400 counted lines, check whether a simpler design could eliminate the
+need for the added work. Verify the acceptance boundary and the cost of splitting.
 
 
 - Identify who encounters the failure, under which supported workload and
@@ -104,6 +122,18 @@ surface outranks five hundred lines of fixtures:
   migrations, released artifacts, protocol or schema changes). Full contract
   plus the adversarial protocol below.
 
+**Semantic boundary examples**:
+- Operational documentation that changes deployment permissions, credential
+  handling, recovery steps, or deletion procedures is evaluated by those
+  operational consequences, not as "just docs".
+- Test modifications that delete or weaken security assertions, required
+  gates, or contract protections are evaluated by the protection lost, not
+  as "just tests".
+- A single-line authorization check, persistence schema change, or public
+  contract modification is `T2` regardless of diff size.
+- Generated files and lockfiles are examples, not automatic exemptions;
+  verify that no semantic delta exists before assigning `T0`.
+
 Escalation is one-way and triggered only by facts: a finding, or a newly
 discovered top-consequence surface. Doubt about which surfaces the diff touches
 is resolved by reading until the answer is known, never by escalating. A tier is
@@ -114,31 +144,11 @@ enumerate the changed surfaces (see Coverage) before recording the tier.
 
 ## T2 adversarial protocol
 
-For `T2` targets only. Independence means a reviewer that never saw this
-review's reasoning: a different agent CLI, or a fresh subagent — never a
-context-inheriting fork. Budget per review round: one refutation pass and at
-most one finder pass.
-
-- Refutation pass: after the primary review, hand every blocking finding
-  (`P0`/`P1`) in one packet to an independent reviewer instructed to kill each
-  against actual code or runtime, challenging both defect validity and the
-  impact, likelihood, recovery, and blocking rationale. A valid defect may
-  still merit a priority downgrade. `REFUTED` with E0/E1 evidence → withdraw or
-  downgrade; `STANDS` or `UNDECIDED` keeps the finding. Disagreement without
-  evidence is not a refutation.
-- Finder pass: only when the primary review has zero blocking findings and the
-  `T2` trigger surface is persistence, security, money, or an irreversible
-  change. The independent reviewer cold-reviews the same diff under the same
-  evidence contract with zero findings valid; confirmed new findings enter the
-  ledger with IDs, and an empty return is recorded in `Verification`. For other
-  `T2` triggers record `finder: skipped (<trigger>)`.
-- Independent results are claims: verify the cited evidence before adopting or
-  dropping anything, and discard any result whose fingerprint does not match
-  the reviewed target.
-
-When the protocol requires a refutation or finder pass, read
-[Independent reviewer](references/independent-review.md) for delivery, evidence
-packets, and unavailable-review handling. Otherwise skip that reference.
+For a `T2` target, obtain the final-target independent review packet in `references/independent-review.md`.
+That canonical contract defines the single independent pass, its duties, delivery paths, and unavailable-review handling.
+A reviewer receiving that packet completes the pass itself. It must not delegate or request another independent pass, including for T2.
+Reuse a valid packet bound to the same fingerprint and applicable coverage.
+Verify the reviewer's evidence before adopting or withdrawing a finding.
 
 ## Evidence discipline
 
@@ -173,6 +183,8 @@ Rules:
 Recompute every recorded fingerprint (and `headRefOid` in PR mode) immediately
 before the verdict. If anything changed:
 
+For default-branch-only reintegration, use the merge-resolution delta contract in [Independent reviewer](references/independent-review.md#final-target-independent-review-packet). Other drift follows these steps.
+
 1. Diff the drifted content against what was reviewed.
 2. If the drift is disjoint from every file cited in a finding and from every
    input an executed verifier depended on, re-anchor: record `old → new`
@@ -200,6 +212,10 @@ else. Spend depth by rank, not by file order.
   note it in one line: untrusted input paths, injection (shell, SQL, path,
   template), secrets in code, logs, or written artifacts, authorization
   changes, unsafe deserialization or file handling.
+- **Security applicability**: Assess whether the change triggers the independent
+  security review contract in `references/security-review.md`. Record the
+  applicability verdict in the review output. The minimum sweep above does not
+  substitute for the independent security review when that contract applies.
 
 ## Common liability gates
 
@@ -218,18 +234,48 @@ Evaluate only decision-relevant behavior:
    unrelated behavior, compatibility scaffolding, and speculative flexibility.
 5. **Correctness**: trace inputs, outputs, errors, cleanup, retries, concurrency,
    trust boundaries, persistence, compatibility, and callers only where the
-   diff makes those risks relevant.
+   diff makes those risks relevant. Apply these narrow checks only when the
+   diff and required files establish the contract:
+   - `LR-PRECONDITION`: trace required validation before writes, deletion, or
+     external actions. Flag a side effect that occurs before its prerequisite.
+     Exclude preparation that the visible contract permits before validation.
+   - `LR-FAILURE`: trace errors to the caller's result, exit status, or state.
+     Flag a discarded failure or a success result after a required step fails.
+     Exclude explicit best-effort work whose failure cannot invalidate success.
+   - `LR-CLEANUP`: trace acquired resources and temporary state through success,
+     failure, cancellation, and other terminal paths. Flag missing release or
+     reset required by the visible lifetime. Exclude ownership transferred to
+     another cleanup path or state intentionally retained for recovery.
+   - `LR-INPUT-BOUNDARY`: compare all accepted input forms with the same visible
+     constraint, including aliases, normalized names, and boundary values.
+     Flag an accepted form that bypasses, or lacks, a check the visible contract
+     requires. Exclude validation guaranteed upstream for every caller.
 6. **Verification**: run or inspect the narrowest credible executable evidence
    for the changed behavior. Model agreement, code reading, and generic green CI
    do not replace a missing behavior-level verifier.
 7. **Blast radius**: search for sibling paths, residual references, generated
    artifacts, migrations, and external contracts affected by the change.
-8. **Test audit**: every added or modified test must name the behavior contract
-   it protects. Tombstone shapes are findings with correction "delete", not
-   "reword": tests locking error copy, flag spelling, absence of deleted
-   symbols, literal mappings, or other implementation details; tests mirroring
-   the implementation; test-only abstractions heavier than the behavior under
-   test. The one exception mirrors the global test policy: a negative or
+   `LR-DOC-CONTRACT`: compare affected instructions, examples, and comments with
+   current commands, defaults, and behavior. Flag a concrete contradiction.
+   Exclude labeled historical or future behavior and wording preferences.
+8. **Test audit**: audit added, modified, and retained tests within the diff scope
+   under the [global test policy](../../AGENTS.md#evidence-and-completion).
+   For each added or modified test, name its product or business assumption or an operational check that policy protects.
+   If neither applies, report a finding with correction "delete".
+   `LR-TEST-DISCRIMINATION`: trace fixture setup, the exercised
+   branch, and assertions. Flag a test that accepts both correct and broken
+   behavior, or never reaches the claimed path. Exclude configuration tests
+   that distinguish a required policy or generated contract. Missing execution
+   evidence alone does not establish this static defect. Tombstone shapes and
+   other implementation-only tests are findings with correction "delete", not "reword".
+   Use [simplify's test candidates](../simplify/SKILL.md#tests-and-checks) to identify them, including duplicate cases and test ratchets.
+   Do not run differential mutation during review.
+   If the diff deletes tests and keeps the product code that they exercised, and the language has a mutation testing tool, make sure that the author ran [simplify's differential mutation rule](../simplify/SKILL.md#tests-and-checks).
+   If that evidence is missing, report a finding.
+   When an implementation-only test has unclear value, prefer a "delete" finding. The caller applies the differential mutation rule before the caller keeps the deletion.
+   This preference never applies to an evidenced product or contract assumption.
+   Do not flag operational checks protected by the global test policy for deletion.
+   The existing exception remains: a negative or
    regression test stands when the failure or absence it locks is itself a
    current API, security, or persistence contract that existing coverage
    misses. For any test presented as a regression guard, verify it fails against
@@ -242,7 +288,7 @@ Evaluate only decision-relevant behavior:
    unverified` at `P2` instead of blocking. A regression test that passes on
    the unfixed base protects nothing. The
    inverse is equally a finding: deleting or weakening an assertion that
-   guards a still-supported contract.
+   guards a still-supported product or business assumption or contract, or an operational check that the global test policy protects.
 
 - Urgency, business impact, or forceful prose never lowers the bar; demand a
   narrower scope and stronger proof when pressure is high.
@@ -289,7 +335,9 @@ a pending gate from a demonstrated high-impact defect.
 Each finding must include `file:line` or PR evidence, the failing scenario, why
 current handling is insufficient, and the smallest viable correction. Deduplicate
 the same root cause. Assign each finding a stable ID (`F1`, `F2`, …) that
-persists across review rounds of the same change.
+persists across review rounds of the same change. When one of the narrow
+checks applies, use `- [P1][F3][E0][LR-…] <title>` with its rule ID.
+Omit `[LR-…]` when no narrow check applies.
 
 ## Re-review rounds
 
@@ -306,6 +354,89 @@ When re-reviewing the same logical change after fixes:
   `withdrawn`. Include concrete defects discovered by another workflow in this
   same ledger after verifying them. Previously accepted scope and authorization
   stay accepted absent a material change.
+
+### Repair round budget
+
+A review cycle consists of an initial review (`h0`) followed by at most three
+repair rounds (`h1`, `h2`, `h3`). The budget applies to the same logical change
+across all entry points (`liability-review`, `pr-eval`, `land`). Nested calls
+do not double-count.
+
+- **Reset conditions**: Only new evidence that materially changes the target,
+  scope, or accepted goal justifies a new cycle. Changing reviewer, session,
+  Skill, or base ref does not reset the budget.
+- **Non-counting events**: False positives, duplicate findings, non-blocking
+  suggestions, and withdrawn claims do not consume a repair round.
+- **Exhaustion**: After `h3`, if blocking findings remain, stop automatic
+  repair and enter diagnosis: analyze requirements, root cause, implementation
+  direction, and reviewer accuracy. Do not continue mechanical patching.
+- **Diagnosis gate**: Use the Diagnosis Exit Gate from
+  `systematic-debugging/SKILL.md` to structure the analysis. A new cycle
+  requires a documented diagnosis conclusion that justifies changed scope or
+  approach.
+
+### Incremental review boundary
+
+For each re-review, use fixed immutable endpoints:
+
+```sh
+git diff --binary --full-index <base-tree> <candidate-tree>
+```
+
+Record both endpoints and the binary-diff fingerprint. Do not use `staged`
+(it misses unstaged/untracked), single commits (they may miss accumulated
+fixes), or dynamic `base..HEAD` (it may select wrong baseline or include
+unrelated drift).
+
+**New blocker attribution**: A finding qualifies as a new blocker only if the
+current delta introduces it, exposes it, or materially aggravates it.
+Pre-existing issues that the delta does not touch are recorded separately and
+do not expand the current PR scope.
+
+**Old blocker verification**: Previously blocking findings must be verified
+closed regardless of whether their location changed in the current delta.
+Moving the base cannot hide an open blocker.
+
+### Sibling findings completeness
+
+For each root-cause group, the initial review must enumerate all confirmed
+instances or explicitly declare the unsearched scope:
+
+- Search affected callers, sibling paths, configuration surfaces, and generated
+  artifacts for the same failure mechanism.
+- Group by shared invariant violation, common root cause, or unified fix
+  mechanism — not by error message text or file name.
+- Different permission boundaries or transaction contexts require separate
+  verification even for similar symptoms.
+- The current repair scope includes only instances introduced or aggravated
+  by the current delta. Pure pre-existing instances are listed separately.
+
+**Closure condition**: A root-cause group is closed only when every in-scope
+instance is verified fixed. Fixing one instance while leaving another
+unaddressed keeps the group `open`.
+
+### Finding identity across rounds
+
+- **Same root cause, different wording/head/reviewer/session**: Retain the
+  original F-ID. Do not create a duplicate finding or republish the same claim.
+- **Incomplete fix**: Update the original finding with new instance status and
+  verification results. Do not open a new F-ID for the same root cause.
+- **Genuinely different root cause**: Create a new F-ID and link it to the
+  related finding, explaining the difference.
+- **Re-review output**: List only new or changed findings. Do not repeat
+  previously published findings verbatim.
+
+### Finding ledger
+
+Maintain a lightweight finding table in `$XDG_STATE_HOME/liability-review/<slug>/` (default `~/.local/state/liability-review/<slug>/`):
+
+```
+F-ID | Root cause / invariant | Instances & unsearched scope | Source aliases (thread/comment/reviewer) | First/current fingerprint | Status | Verification evidence | Cycle/round
+```
+
+The independent review packet carries the current projection of this table.
+`liability-review` owns the contract; `pr-eval` and `land` map external sources
+to the same ledger.
 
 ## Verdicts
 
@@ -346,24 +477,36 @@ do not embed option menus; the verdict is the decision.
 Verdict: <verdict>
 Target: <mode, refs or PR URL, fingerprint (old → new if re-anchored)>
 Objective: <accepted user outcome, reviewed action, acceptance evidence; n/a for T0>
-Tier: <T0|T1|T2 — trigger; for T2: refute <reviewer id|fresh subagent|not available>, finder <reviewer id|skipped: reason|not available>>
+Tier: <T0|T1|T2 — trigger; for T2: packet <reviewer id|not available>>
 Coverage: <per-surface depth, or "full" for small diffs; security sweep note when relevant>
+REVIEW.md: <paths loaded, content hashes, applicable rules; or "none">
+Security applicability: <applicable|not applicable — trigger; if applicable: security review result or pending>
+Repair round: <h0|h1|h2|h3; cycle justification if new cycle>
 
-Findings:
-- [P1][F3][E0] <title> — <file:line>
+Findings (omit [LR-…] when no narrow check applies):
+- [P1][F3][E0][LR-…] <title> — <file:line>
   Failure: <concrete scenario>
   Evidence: <executed command and output, or quoted code>
   Risk: <impact/scope; real-use likelihood and basis or unknown; detectability; recovery/cost>
   Disposition: <block or defer; cost of delay versus correction risk/cost; reopen condition if deferred>
   Refutation: <what was checked that could have killed this finding>
   Correction: <smallest viable change>
+  Gate: <contract check that should have gone red, or none → gate-miss candidate (class); n/a when merge-gate is out of scope or no contract exists>
 
 Verification: <commands → results, each bound to the fingerprint it ran under>
 Unverified: <missing evidence, or none>
-Self-audit: fingerprints <clean|re-anchored|non-disjoint drift>; probes outside repo <yes|n/a>; all cited commands executed <yes>; independent passes <reviewer id|reviewer id (same agent, separate process)|fresh subagent|not available|n/a>
+Gate gaps: <verification run by hand with no contract check, or none; n/a when merge-gate is out of scope or no contract exists>
+Self-audit: fingerprints <clean|re-anchored|non-disjoint drift>; probes outside repo <yes|n/a>; all cited commands executed <yes>; independent passes <reviewer id|reviewer id (same agent, separate process)|fresh subagent|not available|n/a>; REVIEW.md loaded <yes|none>; security review <passed|pending|not applicable>
 ```
 
 Omit `Findings` when empty. Keep non-blocking observations to at most three,
-labeled `Deferred`; they do not change the verdict. The self-audit line is
+labeled `Deferred`; they do not change the verdict. The `Gate` and `Gate gaps`
+lines apply only within [merge-gate](../merge-gate/SKILL.md)'s repository scope
+when merge-gate creation is active (when paused, set both to `n/a` and do not
+create or suggest `gate-miss` / `gate-false-block` ledger entries).
+Within that scope, they answer against the repository's `## Merge gate` contract
+and feed the caller's ledger. They do not change the verdict. Outside that scope,
+continue the requested review and report concrete defects and missing proof.
+Do not propose the merge-gate mechanism. The self-audit line is
 mandatory: answer it from what actually happened, and a dirty answer must be
 stated in the verdict, never silently normalized.

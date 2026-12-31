@@ -85,6 +85,8 @@ In short:
 
 - `gh-pr-review`: useful when a submitted PR needs another focused review pass.
 - `gmc`: useful when syncing branches, switching worktrees, or cleaning up merged worktrees.
+- `land`: observe CI and review after a draft pull request, then squash-merge an eligible personal repository.
+- `liability-review`: read-only review of a local diff or an existing pull request.
 
 ### 6. Preserve continuity across sessions
 
