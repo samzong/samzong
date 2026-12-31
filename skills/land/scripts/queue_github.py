@@ -292,10 +292,11 @@ def verify_live_ci(item, live, gate):
     repo = item['repo']
     if gate.get('authority') == 'personal-land' or gate.get('no_checks_accepted') is True:
         owner = live['base']['repo'].get('owner') or {}
-        login = json.loads(gh(repo, 'api', 'user'))['login']
-        require(owner.get('type') == 'User' and repo.split('/')[1] == 'samzong'
-                and (owner.get('login') or '').lower() == login.lower() == 'samzong',
-                'Personal land requires samzong as both the user and the repository owner.')
+        login = (json.loads(gh(repo, 'api', 'user')).get('login') or '').lower()
+        owner_login = (owner.get('login') or '').lower()
+        require(owner.get('type') == 'User' and login != ''
+                and owner_login == login and repo.split('/')[1].lower() == login,
+                'Personal land requires the gh login to be the repository owner.')
     checks = live_checks(repo, item['pr'])
     require(all(check.get('bucket') in ('pass', 'skipping') for check in checks), 'Live CI is not green.')
     require(gate.get('full_ci_passed') is bool(checks), 'CI evidence differs from live checks. Observe again.')
